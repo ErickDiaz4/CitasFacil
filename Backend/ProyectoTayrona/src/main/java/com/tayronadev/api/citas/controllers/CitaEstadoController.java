@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.*;
  * Maneja las operaciones de confirmar, rechazar, cancelar y asignar estados post-cita.
  */
 @RestController
-@RequestMapping("/api/citas/{id}")
+@RequestMapping("/citas/{id}")
 @RequiredArgsConstructor
 @Slf4j
 public class CitaEstadoController {

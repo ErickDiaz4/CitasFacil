@@ -30,7 +30,7 @@ import java.util.stream.Collectors;
  * Este controlador es público para que los proveedores puedan ver los horarios disponibles.
  */
 @RestController
-@RequestMapping("/api/horarios")
+@RequestMapping("/horarios")
 @RequiredArgsConstructor
 @Slf4j
 public class HorarioController {

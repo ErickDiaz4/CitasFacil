@@ -25,7 +25,7 @@ import java.util.List;
  * Maneja la creación y consulta de citas.
  */
 @RestController
-@RequestMapping("/api/citas")
+@RequestMapping("/citas")
 @RequiredArgsConstructor
 @Slf4j
 public class CitaController {
