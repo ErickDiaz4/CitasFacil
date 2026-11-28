@@ -36,7 +36,8 @@ public class SecurityConfig {
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/usuarios/login", "/usuarios/registro", "/usuarios/createUser").permitAll()
+                        .requestMatchers("/usuarios/login").permitAll()
+                        .requestMatchers("/usuarios/**").hasRole("ADMINISTRADOR")
                         .requestMatchers(HttpMethod.POST, "/api/citas").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/horarios/**").permitAll()
                         .requestMatchers("/actuator/**").permitAll()

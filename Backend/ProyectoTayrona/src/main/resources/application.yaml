@@ -75,6 +75,10 @@ application:
 
 # Configuración personalizada de la aplicación
 app:
+  security:
+    initial-admin-name: ${INITIAL_ADMIN_NAME:}
+    initial-admin-email: ${INITIAL_ADMIN_EMAIL:}
+    initial-admin-password: ${INITIAL_ADMIN_PASSWORD:}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4173}
   # Configuración de correo
