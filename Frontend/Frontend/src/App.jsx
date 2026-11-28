@@ -112,7 +112,7 @@ function App() {
     setLoginLoading(true)
     setLoginNotice(null)
     try {
-      const session = await apiRequest('/usuarios/login', { method: 'POST', body: JSON.stringify(loginForm) })
+      const session = await apiRequest('/api/usuarios/login', { method: 'POST', body: JSON.stringify(loginForm) })
       if (!session.token || !session.rol) throw new Error('El servicio no devolvió una sesión válida.')
       const safeSession = { token: session.token, usuarioId: session.usuarioId, rol: session.rol }
       sessionStorage.setItem('citas-facil-session', JSON.stringify(safeSession))
