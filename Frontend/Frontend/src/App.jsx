@@ -37,6 +37,12 @@ function App() {
   const [loginForm, setLoginForm] = useState({ correo: '', contraseña: '' })
   const [loginLoading, setLoginLoading] = useState(false)
   const [loginNotice, setLoginNotice] = useState(null)
+  const [userPanelOpen, setUserPanelOpen] = useState(false)
+  const [userForm, setUserForm] = useState({ nombreUsuario: '', correo: '', contraseña: '', tipoUsuario: 'VISUALIZADOR' })
+  const [userList, setUserList] = useState([])
+  const [userLoading, setUserLoading] = useState(false)
+  const [userSaving, setUserSaving] = useState(false)
+  const [userNotice, setUserNotice] = useState(null)
   const [authUser, setAuthUser] = useState(() => {
     try { return JSON.parse(sessionStorage.getItem('citas-facil-session') || 'null') } catch { return null }
   })
@@ -130,14 +136,50 @@ function App() {
     setLoginNotice(null)
   }
 
+  const openUserPanel = async () => {
+    setUserPanelOpen(true)
+    setUserNotice(null)
+    setUserLoading(true)
+    try {
+      const data = await apiRequest('/api/usuarios/listUsers', { headers: { Authorization: `Bearer ${authUser.token}` } })
+      setUserList(data.usuarios || [])
+    } catch (error) {
+      setUserNotice({ type: 'error', text: error instanceof TypeError ? 'No se pudo conectar con el servicio de usuarios.' : error.message })
+    } finally { setUserLoading(false) }
+  }
+
+  const createUser = async (event) => {
+    event.preventDefault()
+    setUserSaving(true)
+    setUserNotice(null)
+    try {
+      await apiRequest('/api/usuarios/createUser', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authUser.token}` },
+        body: JSON.stringify({
+          informacionUsuarioRequest: { nombreUsuario: userForm.nombreUsuario, correo: userForm.correo, contraseña: userForm.contraseña },
+          tipoUsuario: userForm.tipoUsuario,
+        }),
+      })
+      setUserNotice({ type: 'success', text: `Se creó la cuenta para ${userForm.correo}.` })
+      setUserForm({ nombreUsuario: '', correo: '', contraseña: '', tipoUsuario: 'VISUALIZADOR' })
+      const data = await apiRequest('/api/usuarios/listUsers', { headers: { Authorization: `Bearer ${authUser.token}` } })
+      setUserList(data.usuarios || [])
+    } catch (error) {
+      setUserNotice({ type: 'error', text: error instanceof TypeError ? 'No se pudo conectar con el servicio de usuarios.' : error.message })
+    } finally { setUserSaving(false) }
+  }
+
   if (!authUser) return <LoginGate login={login} form={loginForm} setForm={setLoginForm} loading={loginLoading} notice={loginNotice} />
 
   return (
     <main className="portal">
       <header className="topbar">
         <a className="brand" href="#inicio"><span className="brand-icon"><CalendarIcon /></span><span><b>Citas Fácil</b><small>GESTIÓN DE INGRESO</small></span></a>
-        <div className="topbar-right"><span className="service-status"><i /> Sistema de citas</span><a href="#formulario">Solicitar cita <span>↗</span></a><div className="session-actions"><span className="role-badge">{authUser.rol}</span><button type="button" className="login-link" onClick={logout}>Cerrar sesión</button></div></div>
+        <div className="topbar-right"><span className="service-status"><i /> Sistema de citas</span>{authUser.rol?.toLocaleLowerCase('es') === 'administrador' && <button type="button" className="login-link user-manage-link" onClick={openUserPanel}>Agregar usuario</button>}<a href="#formulario">Solicitar cita <span>↗</span></a><div className="session-actions"><span className="role-badge">{authUser.rol}</span><button type="button" className="login-link" onClick={logout}>Cerrar sesión</button></div></div>
       </header>
+
+      {userPanelOpen && <UserManagementDialog close={() => setUserPanelOpen(false)} users={userList} loading={userLoading} saving={userSaving} notice={userNotice} form={userForm} setForm={setUserForm} submit={createUser} />}
 
       <section className="hero" id="inicio">
         <div className="hero-overlay" />
@@ -174,6 +216,10 @@ function App() {
       <footer className="footer"><a className="brand" href="#inicio"><span className="brand-icon"><CalendarIcon /></span><span><b>Citas Fácil</b><small>GESTIÓN DE INGRESO</small></span></a><span>Atención organizada para cada operación.</span><span>© {new Date().getFullYear()} Citas Fácil</span></footer>
     </main>
   )
+}
+
+function UserManagementDialog({ close, users, loading, saving, notice, form, setForm, submit }) {
+  return <div className="user-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close() }}><section className="user-dialog" role="dialog" aria-modal="true" aria-labelledby="users-title"><button type="button" className="login-close" onClick={close} aria-label="Cerrar">×</button><span className="eyebrow">ADMINISTRACIÓN</span><h2 id="users-title">Agregar usuario</h2><p>Crea una cuenta para una persona que necesite acceder al portal.</p><form onSubmit={submit}><label className="field"><span>Nombre completo</span><input value={form.nombreUsuario} onChange={(event) => setForm((current) => ({ ...current, nombreUsuario: event.target.value }))} minLength="3" maxLength="50" autoComplete="name" required /></label><label className="field"><span>Correo electrónico</span><input type="email" value={form.correo} onChange={(event) => setForm((current) => ({ ...current, correo: event.target.value }))} autoComplete="email" required /></label><label className="field"><span>Contraseña temporal</span><input type="password" value={form.contraseña} onChange={(event) => setForm((current) => ({ ...current, contraseña: event.target.value }))} minLength="8" autoComplete="new-password" required /><small className="user-hint">Mínimo 8 caracteres, una mayúscula y un número.</small></label><label className="field"><span>Perfil</span><select value={form.tipoUsuario} onChange={(event) => setForm((current) => ({ ...current, tipoUsuario: event.target.value }))}><option value="VISUALIZADOR">Visualizador</option><option value="ADMINISTRADOR">Administrador</option></select></label>{notice && <div className={`form-notice ${notice.type}`} role="status">{notice.type === 'success' ? '✓' : '!'} <span>{notice.text}</span></div>}<button type="submit" className="login-submit" disabled={saving}>{saving ? 'Creando…' : 'Crear usuario'} <span>→</span></button></form><div className="user-list-heading">Usuarios registrados <span>{users.length}</span></div>{loading ? <div className="user-list-empty">Cargando usuarios…</div> : users.length ? <ul className="user-list">{users.map((user) => <li key={user.id || user.correo}><span><b>{user.nombre}</b><small>{user.correo}</small></span><em>{user.tipoUsuario === 'ADMINISTRADOR' ? 'Administrador' : 'Visualizador'}{user.cuentaActiva === false ? ' · Inactivo' : ''}</em></li>)}</ul> : <div className="user-list-empty">No se encontraron usuarios.</div>}</section></div>
 }
 
 function LoginGate({ login, form, setForm, loading, notice }) {
