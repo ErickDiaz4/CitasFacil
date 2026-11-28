@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import './App.css'
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
@@ -43,6 +43,7 @@ function App() {
   const [userLoading, setUserLoading] = useState(false)
   const [userSaving, setUserSaving] = useState(false)
   const [userNotice, setUserNotice] = useState(null)
+  const [adminView, setAdminView] = useState('dashboard')
   const [authUser, setAuthUser] = useState(() => {
     try { return JSON.parse(sessionStorage.getItem('citas-facil-session') || 'null') } catch { return null }
   })
@@ -134,7 +135,10 @@ function App() {
     sessionStorage.removeItem('citas-facil-session')
     setAuthUser(null)
     setLoginNotice(null)
+    setAdminView('dashboard')
   }
+
+  const isAdmin = authUser?.rol?.toLocaleLowerCase('es') === 'administrador'
 
   const openUserPanel = async () => {
     setUserPanelOpen(true)
@@ -170,13 +174,16 @@ function App() {
     } finally { setUserSaving(false) }
   }
 
+  if (authUser && isAdmin && adminView === 'dashboard') return <AdminDashboard onSchedule={() => setAdminView('schedule')} onAppointments={() => setAdminView('appointments')} openUserPanel={openUserPanel} closeUserPanel={() => setUserPanelOpen(false)} userPanelOpen={userPanelOpen} userProps={{ users: userList, loading: userLoading, saving: userSaving, notice: userNotice, form: userForm, setForm: setUserForm, submit: createUser }} authUser={authUser} logout={logout} />
+  if (authUser && isAdmin && adminView === 'appointments') return <AdminAppointments token={authUser.token} onBack={() => setAdminView('dashboard')} onSchedule={() => setAdminView('schedule')} logout={logout} openUserPanel={openUserPanel} closeUserPanel={() => setUserPanelOpen(false)} userPanelOpen={userPanelOpen} userProps={{ users: userList, loading: userLoading, saving: userSaving, notice: userNotice, form: userForm, setForm: setUserForm, submit: createUser }} />
+
   if (!authUser) return <LoginGate login={login} form={loginForm} setForm={setLoginForm} loading={loginLoading} notice={loginNotice} />
 
   return (
     <main className="portal">
       <header className="topbar">
         <a className="brand" href="#inicio"><span className="brand-icon"><CalendarIcon /></span><span><b>Citas Fácil</b><small>GESTIÓN DE INGRESO</small></span></a>
-        <div className="topbar-right"><span className="service-status"><i /> Sistema de citas</span>{authUser.rol?.toLocaleLowerCase('es') === 'administrador' && <button type="button" className="login-link user-manage-link" onClick={openUserPanel}>Agregar usuario</button>}<a href="#formulario">Solicitar cita <span>↗</span></a><div className="session-actions"><span className="role-badge">{authUser.rol}</span><button type="button" className="login-link" onClick={logout}>Cerrar sesión</button></div></div>
+        <div className="topbar-right"><span className="service-status"><i /> Sistema de citas</span>{isAdmin && <><button type="button" className="login-link user-manage-link" onClick={() => setAdminView('dashboard')}>Panel administrador</button><button type="button" className="login-link user-manage-link" onClick={openUserPanel}>Agregar usuario</button></>}<a href="#formulario">Solicitar cita <span>↗</span></a><div className="session-actions"><span className="role-badge">{authUser.rol}</span><button type="button" className="login-link" onClick={logout}>Cerrar sesión</button></div></div>
       </header>
 
       {userPanelOpen && <UserManagementDialog close={() => setUserPanelOpen(false)} users={userList} loading={userLoading} saving={userSaving} notice={userNotice} form={userForm} setForm={setUserForm} submit={createUser} />}
@@ -227,6 +234,98 @@ function LoginGate({ login, form, setForm, loading, notice }) {
 }
 
 function Review({ title, rows }) { return <section className="review-section"><h4>{title}</h4><dl>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl></section> }
+
+function AdminDashboard({ onSchedule, onAppointments, openUserPanel, closeUserPanel, userPanelOpen, userProps, authUser, logout }) {
+  return <main className="admin-shell"><header className="topbar"><a className="brand" href="#admin"><span className="brand-icon"><CalendarIcon /></span><span><b>Citas Fácil</b><small>ADMINISTRACIÓN</small></span></a><div className="topbar-right"><span className="role-badge">{authUser.rol}</span><button type="button" className="login-link user-manage-link" onClick={openUserPanel}>Agregar usuario</button><button type="button" className="login-link" onClick={logout}>Cerrar sesión</button></div></header><section className="admin-welcome"><span className="eyebrow">PANEL DE CONTROL</span><h1>Gestión de citas</h1><p>Administra las solicitudes recibidas y programa citas para las operaciones.</p><div className="admin-actions"><button type="button" className="admin-action-card" onClick={onSchedule}><span className="admin-action-icon">＋</span><span><b>Agendar una cita</b><small>Registra una cita desde el portal de agendamiento.</small></span><i>→</i></button><button type="button" className="admin-action-card" onClick={onAppointments}><span className="admin-action-icon">▤</span><span><b>Visualizar citas</b><small>Consulta solicitudes, estados y horarios programados.</small></span><i>→</i></button></div></section>{userPanelOpen && <UserManagementDialog close={closeUserPanel} {...userProps} />}</main>
+}
+
+const APPOINTMENT_TABS = [
+  { key: 'pending', label: 'Pendientes' },
+  { key: 'today', label: 'Citas de hoy' },
+  { key: 'approved', label: 'Aprobadas' },
+  { key: 'rejected', label: 'Rechazadas' },
+]
+function todayInBogota() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date()) }
+function formatAppointmentDate(value) { return value ? new Date(value).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota' }) : 'Fecha sin definir' }
+
+function AdminAppointments({ token, onBack, onSchedule, logout, openUserPanel, closeUserPanel, userPanelOpen, userProps }) {
+  const [activeTab, setActiveTab] = useState('pending')
+  const [items, setItems] = useState({ pending: [], today: [], approved: [], rejected: [] })
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState(null)
+  const [rejecting, setRejecting] = useState(null)
+  const [rejectReason, setRejectReason] = useState('')
+  const [editing, setEditing] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [detailsLoading, setDetailsLoading] = useState('')
+  const [reload, setReload] = useState(0)
+  const headers = useMemo(() => ({ Authorization: 'Bearer ' + token }), [token])
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    setError('')
+    Promise.all([
+      apiRequest('/api/citas/pendientes', { headers }),
+      apiRequest('/api/citas/fecha/' + todayInBogota(), { headers }),
+      apiRequest('/api/citas/confirmadas', { headers }),
+      apiRequest('/api/citas/estado/RECHAZADA', { headers }),
+    ]).then(([pending, today, approved, rejected]) => {
+      if (active) setItems({ pending, today, approved, rejected })
+    }).catch((err) => { if (active) setError(err instanceof TypeError ? 'No se pudo conectar con el servicio de citas.' : err.message) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [headers, reload])
+
+  const refresh = () => setReload((value) => value + 1)
+  const updateStatus = async (appointment, action, payload) => {
+    setNotice(null)
+    try {
+      await apiRequest('/api/citas/' + encodeURIComponent(appointment.id) + '/' + action, { method: 'PUT', headers, body: JSON.stringify(payload) })
+      setNotice({ type: 'success', text: action === 'confirmar' ? 'La cita fue aprobada.' : 'La solicitud fue rechazada.' })
+      setRejecting(null)
+      setRejectReason('')
+      refresh()
+    } catch (err) { setNotice({ type: 'error', text: err instanceof TypeError ? 'No se pudo conectar con el servicio de citas.' : err.message }) }
+  }
+  const openEdit = async (appointment) => {
+    setDetailsLoading(appointment.id)
+    setNotice(null)
+    try { setEditing(await apiRequest('/api/citas/' + encodeURIComponent(appointment.id), { headers })) }
+    catch (err) { setNotice({ type: 'error', text: err instanceof TypeError ? 'No se pudo conectar con el servicio de citas.' : err.message }) }
+    finally { setDetailsLoading('') }
+  }
+  const saveEdit = async (event, form) => {
+    event.preventDefault()
+    setSaving(true)
+    setNotice(null)
+    const transport = form.tipoTransporte === 'TRANSPORTADORA'
+      ? { tipoTransporte: form.tipoTransporte, nombreTransportadora: form.nombreTransportadora, numeroGuia: form.numeroGuia }
+      : { tipoTransporte: form.tipoTransporte, conductorNombre: form.conductorNombre, conductorCedula: form.conductorCedula, placaVehiculo: form.placaVehiculo }
+    try {
+      if (form.auxiliarNombre && form.auxiliarCedula) transport.auxiliar = { nombre: form.auxiliarNombre, cedula: form.auxiliarCedula }
+      const payload = { tipoCita: form.tipoCita, proveedor: { nombreProveedor: form.nombreProveedor, nit: form.nit, numeroOrdenCompra: form.numeroOrdenCompra, responsable: { nombre: form.nombreResponsable, email: form.email, telefono: form.telefono } }, transporte: transport, fechaHora: form.fecha + 'T' + form.hora + ':00' }
+      await apiRequest('/api/citas/' + encodeURIComponent(editing.id), { method: 'PUT', headers, body: JSON.stringify(payload) })
+      setEditing(null)
+      setNotice({ type: 'success', text: 'Los datos de la cita se actualizaron correctamente.' })
+      refresh()
+    } catch (err) { setNotice({ type: 'error', text: err instanceof TypeError ? 'No se pudo conectar con el servicio de citas.' : err.message }) }
+    finally { setSaving(false) }
+  }
+
+  const shownItems = items[activeTab] || []
+  return <main className="admin-shell"><header className="topbar"><a className="brand" href="#admin"><span className="brand-icon"><CalendarIcon /></span><span><b>Citas Fácil</b><small>ADMINISTRACIÓN</small></span></a><div className="topbar-right"><button type="button" className="login-link user-manage-link" onClick={onSchedule}>Agendar una cita</button><button type="button" className="login-link user-manage-link" onClick={openUserPanel}>Agregar usuario</button><button type="button" className="login-link" onClick={logout}>Cerrar sesión</button></div></header><section className="admin-content"><button type="button" className="admin-back" onClick={onBack}>← Panel administrador</button><div className="admin-title-row"><div><span className="eyebrow">GESTIÓN OPERATIVA</span><h1>Solicitudes y citas</h1><p>Revisa los requerimientos recibidos, aprueba o rechaza solicitudes y actualiza los datos cuando sea necesario.</p></div><button type="button" className="next-button" onClick={onSchedule}>＋ Agendar una cita</button></div><div className="appointment-tabs" role="tablist">{APPOINTMENT_TABS.map((tab) => <button type="button" role="tab" aria-selected={activeTab === tab.key} className={activeTab === tab.key ? 'active' : ''} onClick={() => { setActiveTab(tab.key); setNotice(null) }} key={tab.key}>{tab.label}<span>{items[tab.key].length}</span></button>)}</div>{notice && <div className={'form-notice ' + notice.type} role="status">{notice.type === 'success' ? '✓' : '!'} <span>{notice.text}</span></div>}{error && <div className="form-notice error" role="alert">! <span>{error}</span> <button type="button" onClick={refresh}>Reintentar</button></div>}{loading ? <div className="admin-empty">Cargando citas…</div> : shownItems.length ? <div className="appointment-list">{shownItems.map((item) => <article className="appointment-card" key={item.id}><div className="appointment-card-main"><span className={'appointment-status status-' + item.estado?.toLowerCase()}>{item.estadoDescripcion || item.estado}</span><h2>{item.nombreProveedor || 'Proveedor'}</h2><p>{item.tipoCitaDescripcion || item.tipoCita} <span>·</span> NIT {item.nit || '—'}</p><div className="appointment-meta"><span>▦ {formatAppointmentDate(item.fechaHora)}</span><span>Solicitud {item.id?.slice(0, 8)}</span></div></div><div className="appointment-actions">{item.estado === 'PENDIENTE' && <><button type="button" className="approve-button" onClick={() => updateStatus(item, 'confirmar', { observaciones: 'Aprobada por administración' })}>Aprobar</button><button type="button" className="reject-button" onClick={() => { setRejecting(item); setRejectReason('') }}>Rechazar</button></>}{item.estado !== 'RECHAZADA' && item.estado !== 'CANCELADA' && <button type="button" className="edit-button" disabled={detailsLoading === item.id} onClick={() => openEdit(item)}>{detailsLoading === item.id ? 'Abriendo…' : 'Ver / editar'}</button>}</div>{rejecting?.id === item.id && <form className="reject-inline" onSubmit={(event) => { event.preventDefault(); updateStatus(item, 'rechazar', { motivoRechazo: rejectReason }) }}><label>Motivo de rechazo<input value={rejectReason} onChange={(event) => setRejectReason(event.target.value)} maxLength="500" required placeholder="Explica el motivo para dejarlo registrado" /></label><button type="button" className="edit-button" onClick={() => setRejecting(null)}>Cancelar</button><button type="submit" className="reject-button">Confirmar rechazo</button></form>}</article>)}</div> : <div className="admin-empty"><span>✓</span><b>No hay citas en esta sección</b><small>Cuando existan solicitudes, aparecerán aquí.</small></div>}</section>{editing && <EditAppointmentDialog appointment={editing} close={() => setEditing(null)} saving={saving} save={saveEdit} />}{userPanelOpen && <UserManagementDialog close={closeUserPanel} {...userProps} />}</main>
+}
+
+function EditAppointmentDialog({ appointment, close, saving, save }) {
+  const provider = appointment.proveedor || {}
+  const contact = provider.responsable || {}
+  const transport = appointment.transporte || {}
+  const [form, setForm] = useState({ tipoCita: appointment.tipoCita, nombreProveedor: provider.nombreProveedor || '', nit: provider.nit || '', numeroOrdenCompra: provider.numeroOrdenCompra || '', nombreResponsable: contact.nombre || '', email: contact.email || '', telefono: contact.telefono || '', tipoTransporte: transport.tipoTransporte || 'TRANSPORTADORA', nombreTransportadora: transport.nombreTransportadora || '', numeroGuia: transport.numeroGuia || '', conductorNombre: transport.conductorNombre || '', conductorCedula: transport.conductorCedula || '', placaVehiculo: transport.placaVehiculo || '', auxiliarNombre: transport.auxiliarNombre || '', auxiliarCedula: transport.auxiliarCedula || '', fecha: appointment.fechaHora?.slice(0, 10) || '', hora: appointment.fechaHora?.slice(11, 16) || '' })
+  const set = (name, value) => setForm((current) => ({ ...current, [name]: value }))
+  return <div className="user-backdrop"><section className="user-dialog edit-appointment-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-appointment-title"><button type="button" className="login-close" onClick={close} aria-label="Cerrar">×</button><span className="eyebrow">CITA {appointment.id?.slice(0, 8)}</span><h2 id="edit-appointment-title">Ver y editar cita</h2><p>Estado actual: {appointment.estadoDescripcion || appointment.estado}. Puedes modificar solicitudes pendientes o aprobadas.</p><form onSubmit={(event) => save(event, form)}><label className="field"><span>Tipo de operación</span><select value={form.tipoCita} onChange={(event) => set('tipoCita', event.target.value)}>{TYPES.map((type) => <option value={type.value} key={type.value}>{type.label}</option>)}</select></label><div className="field-grid"><label className="field"><span>Proveedor</span><input value={form.nombreProveedor} onChange={(event) => set('nombreProveedor', event.target.value)} required /></label><label className="field"><span>NIT</span><input value={form.nit} onChange={(event) => set('nit', event.target.value)} required /></label></div><div className="field-grid"><label className="field"><span>Orden de compra</span><input value={form.numeroOrdenCompra} onChange={(event) => set('numeroOrdenCompra', event.target.value)} required /></label><label className="field"><span>Responsable</span><input value={form.nombreResponsable} onChange={(event) => set('nombreResponsable', event.target.value)} required /></label></div><div className="field-grid"><label className="field"><span>Correo</span><input type="email" value={form.email} onChange={(event) => set('email', event.target.value)} required /></label><label className="field"><span>Teléfono</span><input value={form.telefono} onChange={(event) => set('telefono', event.target.value)} required /></label></div><div className="field-grid"><label className="field"><span>Fecha</span><input type="date" min={todayInBogota()} value={form.fecha} onChange={(event) => set('fecha', event.target.value)} required /></label><label className="field"><span>Hora</span><input type="time" value={form.hora} onChange={(event) => set('hora', event.target.value)} required /></label></div><label className="field"><span>Modalidad de transporte</span><select value={form.tipoTransporte} onChange={(event) => set('tipoTransporte', event.target.value)}><option value="TRANSPORTADORA">Transportadora</option><option value="PARTICULAR">Vehículo particular</option></select></label>{form.tipoTransporte === 'TRANSPORTADORA' ? <div className="field-grid"><label className="field"><span>Transportadora</span><input value={form.nombreTransportadora} onChange={(event) => set('nombreTransportadora', event.target.value)} required /></label><label className="field"><span>Número de guía</span><input value={form.numeroGuia} onChange={(event) => set('numeroGuia', event.target.value)} required /></label></div> : <div className="field-grid"><label className="field"><span>Conductor</span><input value={form.conductorNombre} onChange={(event) => set('conductorNombre', event.target.value)} required /></label><label className="field"><span>Cédula del conductor</span><input value={form.conductorCedula} onChange={(event) => set('conductorCedula', event.target.value)} required /></label><label className="field"><span>Placa</span><input value={form.placaVehiculo} onChange={(event) => set('placaVehiculo', event.target.value)} required /></label></div>}<div className="field-grid"><label className="field"><span>Auxiliar (opcional)</span><input value={form.auxiliarNombre} onChange={(event) => set('auxiliarNombre', event.target.value)} /></label><label className="field"><span>Cédula del auxiliar</span><input value={form.auxiliarCedula} onChange={(event) => set('auxiliarCedula', event.target.value)} /></label></div><div className="modal-actions"><button type="button" className="back-button" onClick={close}>Cancelar</button><button type="submit" className="next-button" disabled={saving}>{saving ? 'Guardando…' : 'Guardar cambios'}</button></div></form></section></div>
+}
 function CalendarIcon() { return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3" stroke="currentColor" strokeWidth="1.8"/><path d="M16 3v4M8 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 17.5h.01M12 17.5h.01" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg> }
 
 export default App

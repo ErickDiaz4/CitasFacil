@@ -23,13 +23,13 @@ public class Cita {
     @EqualsAndHashCode.Include
     private final String id;
     @NonNull
-    private final TipoCita tipoCita;
+    private TipoCita tipoCita;
     @NonNull
-    private final InformacionProveedor proveedor;
+    private InformacionProveedor proveedor;
     @NonNull
-    private final OpcionTransporte transporte;
+    private OpcionTransporte transporte;
     @NonNull
-    private final Horario horario;
+    private Horario horario;
     private final LocalDateTime fechaCreacion;
     
     private EstadoCita estado;
@@ -179,6 +179,23 @@ public class Cita {
      */
     public boolean puedeSerModificada() {
         return estado.permiteModificacion();
+    }
+
+    /** Actualiza los datos principales de una cita editable sin cambiar su estado ni su ID. */
+    public void actualizarDatos(TipoCita tipoCita, InformacionProveedor proveedor,
+                                OpcionTransporte transporte, Horario horario) {
+        if (!estado.permiteModificacion()) {
+            throw new EstadoCitaInvalidoException(estado, "modificar");
+        }
+        if (!horario.esDentroDeHorarioLaboral()) {
+            throw new IllegalArgumentException("El horario debe estar dentro del horario laboral");
+        }
+        transporte.validar();
+        this.tipoCita = tipoCita;
+        this.proveedor = proveedor;
+        this.transporte = transporte;
+        this.horario = horario;
+        this.fechaUltimaModificacion = LocalDateTime.now();
     }
     
     /**

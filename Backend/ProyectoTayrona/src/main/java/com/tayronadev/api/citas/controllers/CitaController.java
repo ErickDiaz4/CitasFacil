@@ -7,6 +7,7 @@ import com.tayronadev.api.citas.mappers.CitaDtoMapper;
 import com.tayronadev.api.common.ApiResponse;
 import com.tayronadev.dominio.citas.casosuso.ConsultarCitasUseCase;
 import com.tayronadev.dominio.citas.casosuso.CrearCitaUseCase;
+import com.tayronadev.dominio.citas.casosuso.EditarCitaUseCase;
 import com.tayronadev.dominio.citas.modelo.EstadoCita;
 import com.tayronadev.dominio.citas.modelo.TipoCita;
 import jakarta.validation.Valid;
@@ -31,6 +32,7 @@ import java.util.List;
 public class CitaController {
     
     private final CrearCitaUseCase crearCitaUseCase;
+    private final EditarCitaUseCase editarCitaUseCase;
     private final ConsultarCitasUseCase consultarCitasUseCase;
     private final CitaDtoMapper mapper;
     
@@ -68,6 +70,26 @@ public class CitaController {
         
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success(response, "Cita creada exitosamente"));
+    }
+
+    /** Actualiza los datos de una cita pendiente o confirmada. Solo administradores pueden acceder. */
+    @PutMapping("/{id}")
+    public ResponseEntity<ApiResponse<CitaResponse>> editarCita(
+            @PathVariable String id,
+            @Valid @RequestBody CrearCitaRequest request) {
+        if (!request.getTransporte().esValido()) {
+            return ResponseEntity.badRequest()
+                    .body(ApiResponse.error("Los datos de transporte son incompletos para el tipo seleccionado"));
+        }
+
+        var cita = editarCitaUseCase.ejecutar(
+                id,
+                request.getTipoCita(),
+                mapper.toInformacionProveedor(request),
+                mapper.toOpcionTransporte(request.getTransporte()),
+                mapper.toHorario(request)
+        );
+        return ResponseEntity.ok(ApiResponse.success(mapper.toCitaResponse(cita), "Cita actualizada correctamente"));
     }
     
     /**

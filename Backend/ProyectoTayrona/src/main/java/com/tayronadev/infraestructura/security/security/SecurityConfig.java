@@ -39,6 +39,7 @@ public class SecurityConfig {
                         .requestMatchers("/usuarios/login").permitAll()
                         .requestMatchers("/usuarios/**").hasRole("ADMINISTRADOR")
                         .requestMatchers(HttpMethod.POST, "/citas").permitAll()
+                        .requestMatchers("/citas/**").hasRole("ADMINISTRADOR")
                         .requestMatchers(HttpMethod.GET, "/horarios/**").permitAll()
                         .requestMatchers("/actuator/**").permitAll()
                         .anyRequest().authenticated())
