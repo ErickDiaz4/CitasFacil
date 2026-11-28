@@ -38,8 +38,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/usuarios/login").permitAll()
                         .requestMatchers("/usuarios/**").hasRole("ADMINISTRADOR")
-                        .requestMatchers(HttpMethod.POST, "/api/citas").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/horarios/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/citas").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/horarios/**").permitAll()
                         .requestMatchers("/actuator/**").permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
