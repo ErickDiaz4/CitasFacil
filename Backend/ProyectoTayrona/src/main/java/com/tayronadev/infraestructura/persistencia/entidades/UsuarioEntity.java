@@ -8,7 +8,9 @@ import lombok.NoArgsConstructor;
 import com.tayronadev.dominio.usuario.modelo.TipoUsuario;
 
 @Entity
-@Table(name = "usurios")
+@Table(name = "usuarios", uniqueConstraints = {
+    @UniqueConstraint(name = "uk_usuarios_correo", columnNames = "correo_usuario")
+})
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
@@ -23,13 +25,13 @@ public class UsuarioEntity {
     @Column(name = "correo_usuario", nullable = false, length = 100)
     private String correo;
 
-    @Column(name = "contraseña_usuario", nullable = false, length = 100)
+    @Column(name = "contrasena_usuario", nullable = false, length = 100)
     private String contraseña;
 
-    @Column(name = "estado_cuenta")
+    @Column(name = "estado_cuenta", nullable = false)
     private boolean cuentaActiva;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "tipo_cuenta", nullable = false)
+    @Column(name = "tipo_cuenta", nullable = false, length = 20)
     private TipoUsuario tipoUsuario;
 }
