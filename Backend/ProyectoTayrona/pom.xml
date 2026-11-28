@@ -12,7 +12,6 @@
 	<artifactId>citas</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name>citas-facil</name>
-	<description>Gestión de citas de ingreso y operaciones logísticas de Citas Fácil</description>
 	<description>Software de agendamiento de citas de ingreso y operaciones logísticas</description>
 	<url/>
 	<licenses>
