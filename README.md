@@ -41,11 +41,3 @@ Rutas principales:
 | Tipos de cita | `GET /api/api/horarios/tipos-cita` |
 
 El origen del frontend debe incluirse en `CORS_ALLOWED_ORIGINS` cuando no se ejecute desde `localhost:5173` o `localhost:4173`.
-
-## Video y publicación
-
-El video debe grabarse y publicarse en una plataforma accesible; luego configura `VITE_DEMO_VIDEO_URL` con su URL de inserción. La sección ya está preparada y muestra una indicación mientras no se configure el video.
-
-El archivo `render.yaml` prepara el despliegue del frontend, la API y PostgreSQL como servicios de Render. Para desplegarlo, sube el proyecto a un repositorio Git y crea un Blueprint en Render seleccionando ese repositorio. Al terminar, copia la URL pública del frontend para entregar la actividad y configura la URL de inserción del video en `VITE_DEMO_VIDEO_URL` antes del despliegue final.
-
-El plan gratuito de Render permite publicar el prototipo, aunque la API se suspende tras 15 minutos sin tráfico y puede tardar alrededor de un minuto en despertar. La base PostgreSQL gratuita expira a los 30 días; sirve para una demostración temporal, no para guardar datos de forma permanente. Consulta los límites vigentes antes de publicar datos reales.
