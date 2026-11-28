@@ -1,80 +1,76 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import './App.css'
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
-const TIPOS_CITA = [
-  { value: 'ENTREGA', label: 'Entrega de producto', detail: 'Ingreso de mercancía a la zona franca.' },
-  { value: 'RECOJO', label: 'Recojo de producto', detail: 'Retiro de mercancía desde la zona franca.' },
-  { value: 'IMPORTACION', label: 'Importación', detail: 'Recepción de mercancía importada.' },
-  { value: 'DEVOLUCION', label: 'Devolución', detail: 'Retorno de productos o mercancía.' },
+const STEPS = ['Operación', 'Transporte', 'Fecha y hora', 'Confirmación']
+const TYPES = [
+  { value: 'ENTREGA', label: 'Entrega de producto', icon: '↓' },
+  { value: 'RECOJO', label: 'Recogida de producto', icon: '↑' },
+  { value: 'IMPORTACION', label: 'Importación', icon: '⇢' },
+  { value: 'DEVOLUCION', label: 'Devolución', icon: '↺' },
 ]
 
-const nextBusinessDay = () => {
+function nextBusinessDay() {
   const date = new Date()
   date.setDate(date.getDate() + 1)
-  while (date.getDay() === 0 || date.getDay() === 6) date.setDate(date.getDate() + 1)
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${date.getFullYear()}-${month}-${day}`
+  while (date.getDay() === 0) date.setDate(date.getDate() + 1)
+  return date.toISOString().slice(0, 10)
 }
 
-const initialForm = () => ({
-  tipoCita: 'ENTREGA', fecha: nextBusinessDay(), hora: '', nombreProveedor: '', nit: '', numeroOrdenCompra: '',
-  nombreResponsable: '', email: '', telefono: '', tipoTransporte: 'TRANSPORTADORA', nombreTransportadora: '',
-  numeroGuia: '', conductorNombre: '', conductorCedula: '', placaVehiculo: '',
-})
+const emptyForm = () => ({ tipoCita: 'ENTREGA', fecha: nextBusinessDay(), hora: '', nombreProveedor: '', nit: '', numeroOrdenCompra: '', nombreResponsable: '', email: '', telefono: '', tipoTransporte: 'TRANSPORTADORA', nombreTransportadora: '', numeroGuia: '', conductorNombre: '', conductorCedula: '', placaVehiculo: '' })
 
 async function apiRequest(path, options = {}) {
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: { 'Content-Type': 'application/json', ...options.headers },
-  })
+  const response = await fetch(`${API_BASE}${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...options.headers } })
   const body = await response.json().catch(() => ({}))
   if (!response.ok || body.success === false) throw new Error(body.message || `No fue posible completar la solicitud (${response.status}).`)
   return body.data ?? body
 }
 
 function App() {
-  const [form, setForm] = useState(initialForm)
+  const [form, setForm] = useState(emptyForm)
+  const [step, setStep] = useState(0)
   const [slots, setSlots] = useState([])
-  const [availability, setAvailability] = useState('idle')
+  const [availability, setAvailability] = useState('loading')
   const [submitting, setSubmitting] = useState(false)
   const [notice, setNotice] = useState(null)
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [availabilityRefresh, setAvailabilityRefresh] = useState(0)
-
-  const selectedType = useMemo(() => TIPOS_CITA.find((item) => item.value === form.tipoCita), [form.tipoCita])
+  const [refresh, setRefresh] = useState(0)
 
   useEffect(() => {
     let active = true
-    setSlots([])
-    setForm((current) => ({ ...current, hora: '' }))
     setAvailability('loading')
+    setSlots([])
     apiRequest(`/api/horarios/disponibles/${form.tipoCita}/${form.fecha}`)
-      .then((data) => {
-        if (!active) return
-        setSlots(data.horariosDisponibles || [])
-        setAvailability('ready')
-      })
-      .catch(() => {
-        if (!active) return
-        setAvailability('offline')
-      })
+      .then((data) => { if (active) { setSlots(data.horariosDisponibles || []); setAvailability('ready') } })
+      .catch(() => { if (active) setAvailability('offline') })
     return () => { active = false }
-  }, [form.tipoCita, form.fecha, availabilityRefresh])
+  }, [form.tipoCita, form.fecha, refresh])
 
-  const update = (event) => {
-    const { name, value } = event.target
+  const update = ({ target: { name, value } }) => {
     setForm((current) => ({ ...current, [name]: value }))
-    if (notice) setNotice(null)
+    setNotice(null)
   }
 
-  const submit = async (event) => {
-    event.preventDefault()
-    if (!form.hora) {
-      setNotice({ type: 'error', text: 'Elige uno de los horarios disponibles para continuar.' })
-      return
+  const validate = () => {
+    const names = [
+      ['tipoCita', 'nombreProveedor', 'nit', 'numeroOrdenCompra', 'nombreResponsable', 'email', 'telefono'],
+      form.tipoTransporte === 'TRANSPORTADORA' ? ['nombreTransportadora', 'numeroGuia'] : ['conductorNombre', 'conductorCedula', 'placaVehiculo'],
+      ['fecha', 'hora'],
+      [],
+    ][step]
+    const missing = names.find((name) => !form[name]?.trim())
+    if (missing) {
+      setNotice({ type: 'error', text: 'Completa los campos obligatorios para continuar.' })
+      document.querySelector(`[name="${missing}"]`)?.focus()
+      return false
     }
+    if (step === 2 && availability !== 'ready') {
+      setNotice({ type: 'error', text: 'Espera a que se consulte la disponibilidad del horario.' })
+      return false
+    }
+    return true
+  }
+
+  const submit = async () => {
     setSubmitting(true)
     setNotice(null)
     const transporte = form.tipoTransporte === 'TRANSPORTADORA'
@@ -82,102 +78,69 @@ function App() {
       : { tipoTransporte: form.tipoTransporte, conductorNombre: form.conductorNombre, conductorCedula: form.conductorCedula, placaVehiculo: form.placaVehiculo }
     const payload = {
       tipoCita: form.tipoCita,
-      proveedor: {
-        nombreProveedor: form.nombreProveedor,
-        nit: form.nit,
-        numeroOrdenCompra: form.numeroOrdenCompra,
-        responsable: { nombre: form.nombreResponsable, email: form.email, telefono: form.telefono },
-      },
+      proveedor: { nombreProveedor: form.nombreProveedor, nit: form.nit, numeroOrdenCompra: form.numeroOrdenCompra, responsable: { nombre: form.nombreResponsable, email: form.email, telefono: form.telefono } },
       transporte,
       fechaHora: `${form.fecha}T${form.hora}:00`,
     }
     try {
       const appointment = await apiRequest('/api/citas', { method: 'POST', body: JSON.stringify(payload) })
-      setNotice({ type: 'success', text: `Solicitud recibida. Tu número de cita es ${appointment.id || 'confirmado'}. Guarda este dato para consultar el estado con el equipo de atención.` })
-      setForm(initialForm())
-      setAvailabilityRefresh((current) => current + 1)
-      document.getElementById('solicitar')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      setNotice({ type: 'success', text: `Solicitud recibida. Número de cita: ${appointment.id || 'registrada'}.` })
+      setForm(emptyForm())
+      setStep(0)
+      setRefresh((value) => value + 1)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (error) {
-      const message = error instanceof TypeError
-        ? `No hay conexión con el servicio. Inicia el backend en http://localhost:8080 o configura VITE_API_BASE_URL. Detalle: ${error.message}`
-        : error.message
-      setNotice({ type: 'error', text: message || 'No fue posible enviar la solicitud.' })
-    } finally {
-      setSubmitting(false)
-    }
+      setNotice({ type: 'error', text: error instanceof TypeError ? 'No hay conexión con el servicio. Intenta nuevamente en unos minutos.' : error.message })
+    } finally { setSubmitting(false) }
   }
 
+  const continueStep = () => { if (validate()) { setNotice(null); setStep((value) => Math.min(value + 1, 3)) } }
+
   return (
-    <>
-      <header className="site-header">
-        <a className="brand" href="#inicio" aria-label="Citas Fácil, inicio">
-          <span className="brand-mark"><CalendarIcon /></span>
-          <span>Citas<span className="brand-light">Fácil</span><small>GESTIÓN DE INGRESO</small></span>
-        </a>
-        <button className="menu-toggle" aria-label="Abrir menú" onClick={() => setMenuOpen(!menuOpen)}>☰</button>
-        <nav className={menuOpen ? 'nav-open' : ''}>
-          <a href="#servicios" onClick={() => setMenuOpen(false)}>Servicios</a>
-          <a href="#proceso" onClick={() => setMenuOpen(false)}>Cómo funciona</a>
-          <a href="#demostracion" onClick={() => setMenuOpen(false)}>Demostración</a>
-          <a className="nav-cta" href="#solicitar" onClick={() => setMenuOpen(false)}>Solicitar cita <span>↗</span></a>
-        </nav>
+    <main className="portal">
+      <header className="topbar">
+        <a className="brand" href="#inicio"><span className="brand-icon"><CalendarIcon /></span><span><b>Citas Fácil</b><small>GESTIÓN DE INGRESO</small></span></a>
+        <div className="topbar-right"><span className="service-status"><i /> Sistema de citas</span><a href="#formulario">Solicitar cita <span>↗</span></a></div>
       </header>
 
-      <main>
-        <section className="hero" id="inicio">
-          <div className="hero-copy">
-            <div className="eyebrow"><span className="eyebrow-dot" /> PORTAL DE AGENDAMIENTO</div>
-            <h1>Tu ingreso,<br />a tiempo y <em>sin filas.</em></h1>
-            <p className="hero-lede">Agenda en línea la entrega, el recojo o la importación de mercancía. Elige el horario que mejor se ajuste a tu operación.</p>
-            <div className="hero-actions"><a href="#solicitar" className="button button-primary">Agendar una cita <span>↗</span></a><a href="#proceso" className="text-link">Conoce el proceso <span>↓</span></a></div>
-            <div className="hero-note"><span className="avatar-stack"><i>✓</i><i>24</i><i>7</i></span><span>Gestión sencilla, atención organizada</span></div>
-          </div>
-          <div className="hero-art" aria-label="Ilustración de una operación logística organizada">
-            <div className="art-grid" />
-            <div className="sun-orb" />
-            <div className="warehouse"><div className="warehouse-roof"/><div className="warehouse-body"><div className="warehouse-sign">CENTRO LOGÍSTICO</div><div className="warehouse-door"/><div className="warehouse-door second"/><div className="warehouse-window"/></div></div>
-            <div className="box box-one"/><div className="box box-two"/><div className="box box-three"/>
-            <div className="truck"><div className="truck-cargo"><span>CF</span></div><div className="truck-cab"/><i/><i/></div>
-            <div className="floating-card"><span className="check-circle">✓</span><span><b>Agenda confirmada</b><small>Todo listo para tu operación</small></span></div>
-            <div className="art-caption">LOGÍSTICA EN ORDEN <span>·</span> OPERACIONES PUNTUALES</div>
-          </div>
-          <div className="hero-bottom"><span>01 / 04 — GESTIÓN DE CITAS</span><span className="scroll-indicator">DESLIZA PARA EXPLORAR <b>↓</b></span></div>
-        </section>
+      <section className="hero" id="inicio">
+        <div className="hero-overlay" />
+        <div className="hero-content"><span className="hero-tag">PORTAL DE AGENDAMIENTO</span><h1>Programa tu operación<br />de forma <em>fácil y segura.</em></h1><p>Reserva tu espacio para entrega, recogida o importación de mercancía en la Zona Franca.</p><a className="hero-button" href="#formulario">Comenzar solicitud <span>↓</span></a></div>
+        <div className="hero-location"><span>⌖</span> ZONA FRANCA · SERVICIOS LOGÍSTICOS</div>
+      </section>
 
-        <section className="service-strip" id="servicios">
-          <div className="strip-heading"><span className="section-kicker">UNA SOLA PLATAFORMA</span><h2>Tu operación,<br />en buenas manos.</h2><p>Coordina tus movimientos de mercancía con información clara desde el primer paso.</p></div>
-          {TIPOS_CITA.map((tipo, index) => <article className="service-card" key={tipo.value}><span className="service-number">0{index + 1}</span><span className="service-icon">{['↗', '↙', '◎', '↻'][index]}</span><h3>{tipo.label}</h3><p>{tipo.detail}</p><a href="#solicitar" aria-label={`Agendar ${tipo.label}`}>Agendar <span>→</span></a></article>)}
-        </section>
+      <section className="workspace" id="formulario">
+        <div className="workspace-title"><div><span className="eyebrow">AGENDA EN LÍNEA</span><h2>Solicitud de cita</h2><p>Completa los pasos para programar el ingreso de tu operación.</p></div><div className="hours-note"><span>◷</span><div><b>Lunes a sábado</b><small>Consulta horarios disponibles</small></div></div></div>
+        <div className="booking-shell">
+          <aside className="step-rail"><div className="rail-title">NUEVA SOLICITUD</div>{STEPS.map((label, index) => <div className={`rail-step ${step === index ? 'active' : ''} ${step > index ? 'done' : ''}`} key={label}><span className="rail-number">{step > index ? '✓' : `0${index + 1}`}</span><span><b>{label}</b><small>{['Tipo y proveedor', 'Datos del vehículo', 'Selecciona un espacio', 'Revisa y envía'][index]}</small></span></div>)}<div className="rail-help"><span>¿Necesitas ayuda?</span><b>Ten tus datos a mano</b><small>Prepara tu NIT, orden de compra y la información del transporte.</small></div></aside>
+          <form className="booking-card" onSubmit={(event) => { event.preventDefault(); if (step < 3) continueStep(); else submit() }}>
+            <div className="card-heading"><div><span className="step-caption">PASO 0{step + 1} DE 04</span><h3>{['Información de la operación', 'Información del transporte', 'Fecha y horario', 'Revisa tu solicitud'][step]}</h3></div><span className="required">* Obligatorio</span></div>
 
-        <section className="booking-section" id="solicitar">
-          <div className="booking-intro"><span className="section-kicker">AGENDA EN MINUTOS</span><h2>Empecemos con<br /><em>tu solicitud.</em></h2><p>Completa los datos de tu operación. Al enviar, recibirás el número de seguimiento de tu cita.</p><div className="booking-help"><span>¿Necesitas ayuda?</span><b>Prepara tu NIT y orden de compra</b><small>También necesitarás los datos del responsable y del transporte.</small></div></div>
-          <form className="booking-form" onSubmit={submit}>
-            <div className="form-heading"><div><span className="form-step">PASO 01 — 03</span><h3>Datos de la operación</h3></div><span className="required-note">* Campos obligatorios</span></div>
-            <label className="field"><span>Tipo de operación <b>*</b></span><select name="tipoCita" value={form.tipoCita} onChange={update}>{TIPOS_CITA.map((tipo) => <option value={tipo.value} key={tipo.value}>{tipo.label}</option>)}</select><small>{selectedType?.detail}</small></label>
-            <div className="field-row"><label className="field"><span>Fecha deseada <b>*</b></span><input name="fecha" type="date" min={nextBusinessDay()} value={form.fecha} onChange={update} required /></label><label className="field"><span>Horario disponible <b>*</b></span><select name="hora" value={form.hora} onChange={update} required disabled={availability !== 'ready' || !slots.length}><option value="">{availability === 'loading' ? 'Consultando horarios…' : availability === 'offline' ? 'Servicio temporalmente desconectado' : slots.length ? 'Selecciona un horario' : 'No hay horarios para esta fecha'}</option>{slots.map((slot) => <option key={slot.hora} value={`${String(slot.hora).padStart(2, '0')}:00`}>{slot.horaFormateada}</option>)}</select>{availability === 'offline' && <small className="field-error">No fue posible consultar la disponibilidad. Verifica la conexión con el sistema.</small>}</label></div>
-            <div className="form-divider"><span>INFORMACIÓN DEL PROVEEDOR</span></div>
-            <label className="field"><span>Nombre o razón social <b>*</b></span><input name="nombreProveedor" value={form.nombreProveedor} onChange={update} maxLength="200" placeholder="Ej. Distribuciones del Caribe S.A.S." required /></label>
-            <div className="field-row"><label className="field"><span>NIT <b>*</b></span><input name="nit" value={form.nit} onChange={update} maxLength="50" placeholder="Número de identificación" required /></label><label className="field"><span>Número de orden de compra <b>*</b></span><input name="numeroOrdenCompra" value={form.numeroOrdenCompra} onChange={update} maxLength="100" placeholder="Ej. OC-2026-001" required /></label></div>
-            <div className="form-divider"><span>PERSONA RESPONSABLE</span></div>
-            <div className="field-row"><label className="field"><span>Nombre completo <b>*</b></span><input name="nombreResponsable" value={form.nombreResponsable} onChange={update} maxLength="100" placeholder="Nombre y apellido" required /></label><label className="field"><span>Teléfono <b>*</b></span><input name="telefono" type="tel" value={form.telefono} onChange={update} maxLength="20" placeholder="+57 300 000 0000" required /></label></div>
-            <label className="field"><span>Correo electrónico <b>*</b></span><input name="email" type="email" value={form.email} onChange={update} maxLength="100" placeholder="nombre@empresa.com" required /></label>
-            <div className="form-divider"><span>DATOS DEL TRANSPORTE</span></div>
-            <label className="field"><span>Modalidad de transporte <b>*</b></span><select name="tipoTransporte" value={form.tipoTransporte} onChange={update}><option value="TRANSPORTADORA">Transportadora</option><option value="PARTICULAR">Vehículo particular</option></select></label>
-            {form.tipoTransporte === 'TRANSPORTADORA' ? <div className="field-row"><label className="field"><span>Nombre de transportadora <b>*</b></span><input name="nombreTransportadora" value={form.nombreTransportadora} onChange={update} maxLength="200" placeholder="Empresa de transporte" required /></label><label className="field"><span>Número de guía <b>*</b></span><input name="numeroGuia" value={form.numeroGuia} onChange={update} maxLength="100" placeholder="Número de seguimiento" required /></label></div> : <><div className="field-row"><label className="field"><span>Nombre del conductor <b>*</b></span><input name="conductorNombre" value={form.conductorNombre} onChange={update} maxLength="100" required /></label><label className="field"><span>Cédula del conductor <b>*</b></span><input name="conductorCedula" value={form.conductorCedula} onChange={update} maxLength="20" required /></label></div><label className="field"><span>Placa del vehículo <b>*</b></span><input name="placaVehiculo" value={form.placaVehiculo} onChange={update} maxLength="10" placeholder="ABC 123" required /></label></>}
+            {step === 0 && <div className="step-content">
+              <label className="label">Tipo de operación <b>*</b></label><div className="operation-options">{TYPES.map((type) => <button type="button" className={`operation-choice ${form.tipoCita === type.value ? 'selected' : ''}`} key={type.value} onClick={() => { setForm((current) => ({ ...current, tipoCita: type.value, hora: '' })); setNotice(null) }}><span className="operation-icon">{type.icon}</span><b>{type.label}</b><i>{form.tipoCita === type.value ? '✓' : ''}</i></button>)}</div>
+              <div className="form-section-title">INFORMACIÓN DEL PROVEEDOR</div>
+              <label className="field"><span>Nombre o razón social <b>*</b></span><input name="nombreProveedor" value={form.nombreProveedor} onChange={update} maxLength="200" placeholder="Nombre de la empresa" required /></label>
+              <div className="field-grid"><label className="field"><span>NIT <b>*</b></span><input name="nit" value={form.nit} onChange={update} maxLength="50" placeholder="Número de identificación" required /></label><label className="field"><span>Orden de compra <b>*</b></span><input name="numeroOrdenCompra" value={form.numeroOrdenCompra} onChange={update} maxLength="100" placeholder="Número de orden" required /></label></div>
+              <div className="form-section-title">PERSONA RESPONSABLE</div><div className="field-grid"><label className="field"><span>Nombre completo <b>*</b></span><input name="nombreResponsable" value={form.nombreResponsable} onChange={update} maxLength="100" placeholder="Nombre y apellido" required /></label><label className="field"><span>Teléfono <b>*</b></span><input name="telefono" type="tel" value={form.telefono} onChange={update} maxLength="20" placeholder="Teléfono de contacto" required /></label></div><label className="field"><span>Correo electrónico <b>*</b></span><input name="email" type="email" value={form.email} onChange={update} maxLength="100" placeholder="nombre@empresa.com" required /></label>
+            </div>}
+
+            {step === 1 && <div className="step-content"><label className="label">Modalidad de transporte <b>*</b></label><div className="transport-switch"><button type="button" className={form.tipoTransporte === 'TRANSPORTADORA' ? 'selected' : ''} onClick={() => setForm((current) => ({ ...current, tipoTransporte: 'TRANSPORTADORA' }))}>Transportadora</button><button type="button" className={form.tipoTransporte === 'PARTICULAR' ? 'selected' : ''} onClick={() => setForm((current) => ({ ...current, tipoTransporte: 'PARTICULAR' }))}>Vehículo particular</button></div>{form.tipoTransporte === 'TRANSPORTADORA' ? <div className="field-grid"><label className="field"><span>Nombre de transportadora <b>*</b></span><input name="nombreTransportadora" value={form.nombreTransportadora} onChange={update} maxLength="200" placeholder="Empresa transportadora" required /></label><label className="field"><span>Número de guía <b>*</b></span><input name="numeroGuia" value={form.numeroGuia} onChange={update} maxLength="100" placeholder="Número de seguimiento" required /></label></div> : <><div className="field-grid"><label className="field"><span>Nombre del conductor <b>*</b></span><input name="conductorNombre" value={form.conductorNombre} onChange={update} maxLength="100" required /></label><label className="field"><span>Cédula del conductor <b>*</b></span><input name="conductorCedula" value={form.conductorCedula} onChange={update} maxLength="20" required /></label></div><label className="field"><span>Placa del vehículo <b>*</b></span><input name="placaVehiculo" value={form.placaVehiculo} onChange={update} maxLength="10" placeholder="ABC 123" required /></label></>}</div>}
+
+            {step === 2 && <div className="step-content"><div className="calendar-intro"><span className="calendar-icon">▦</span><div><b>Elige el día y la hora</b><small>Los espacios se consultan según la disponibilidad del sistema.</small></div></div><label className="field date-field"><span>Fecha de la operación <b>*</b></span><input name="fecha" type="date" min={nextBusinessDay()} value={form.fecha} onChange={(event) => { setForm((current) => ({ ...current, fecha: event.target.value, hora: '' })); setNotice(null) }} required /></label><div className="label slot-label">Horarios disponibles <b>*</b></div>{availability === 'loading' ? <div className="availability-message">Consultando horarios disponibles…</div> : availability === 'offline' ? <div className="availability-message error">No se pudo conectar con el servicio de horarios. Intenta de nuevo.</div> : slots.length ? <div className="slot-grid">{slots.map((slot) => { const hour = `${String(slot.hora).padStart(2, '0')}:00`; return <button type="button" key={hour} className={`slot ${form.hora === hour ? 'selected' : ''}`} onClick={() => { setForm((current) => ({ ...current, hora: hour })); setNotice(null) }}>{slot.horaFormateada || hour}</button> })}</div> : <div className="availability-message">No hay horarios disponibles para esta fecha. Prueba otro día.</div>}</div>}
+
+            {step === 3 && <div className="step-content review-content"><div className="review-banner"><span>✓</span><div><b>Verifica que todo esté correcto</b><small>Tu solicitud quedará pendiente de confirmación.</small></div></div><Review title="Operación" rows={[["Tipo", TYPES.find((type) => type.value === form.tipoCita)?.label], ["Fecha", form.fecha], ["Horario", form.hora]]} /><Review title="Proveedor y responsable" rows={[["Empresa", form.nombreProveedor], ["NIT", form.nit], ["Orden de compra", form.numeroOrdenCompra], ["Responsable", form.nombreResponsable], ["Correo", form.email], ["Teléfono", form.telefono]]} /><Review title="Transporte" rows={form.tipoTransporte === 'TRANSPORTADORA' ? [["Modalidad", "Transportadora"], ["Empresa", form.nombreTransportadora], ["Guía", form.numeroGuia]] : [["Modalidad", "Vehículo particular"], ["Conductor", form.conductorNombre], ["Cédula", form.conductorCedula], ["Placa", form.placaVehiculo]]} /></div>}
+
             {notice && <div className={`form-notice ${notice.type}`} role="status">{notice.type === 'success' ? '✓' : '!'} <span>{notice.text}</span></div>}
-            <div className="form-footer"><span>Al continuar, confirmas que los datos son correctos.</span><button type="submit" className="button button-primary" disabled={submitting || availability === 'offline'}>{submitting ? 'Enviando solicitud…' : 'Solicitar mi cita'} <span>↗</span></button></div>
+            <div className="form-actions">{step > 0 ? <button type="button" className="back-button" onClick={() => { setStep((value) => value - 1); setNotice(null) }}>← Anterior</button> : <span className="secure-note">▣ Tus datos se usan para gestionar la cita.</span>}{step < 3 ? <button type="submit" className="next-button">Continuar <span>→</span></button> : <button type="submit" className="next-button" disabled={submitting}>{submitting ? 'Enviando…' : 'Enviar solicitud'} <span>✓</span></button>}</div>
           </form>
-        </section>
-
-        <section className="process-section" id="proceso"><div className="process-title"><span className="section-kicker">SENCILLO DE PRINCIPIO A FIN</span><h2>Así de fácil es<br /><em>poner todo en marcha.</em></h2></div><div className="process-steps"><article><span>01</span><div className="step-icon">▤</div><h3>Completa tu solicitud</h3><p>Cuéntanos qué operación necesitas y quién estará a cargo.</p></article><article><span>02</span><div className="step-icon">◷</div><h3>Elige tu horario</h3><p>Consulta en tiempo real las fechas y horas disponibles.</p></article><article><span>03</span><div className="step-icon">✓</div><h3>Recibe tu confirmación</h3><p>Guarda tu número de cita y mantente atento a las novedades.</p></article></div></section>
-
-        <section className="demo-section" id="demostracion"><div className="demo-copy"><span className="section-kicker">CONOCE LA PLATAFORMA</span><h2>Una mirada rápida<br />a <em>Citas Fácil.</em></h2><p>En esta demostración podrás ver cómo registrar una operación y elegir un horario disponible.</p></div><div className="demo-frame">{import.meta.env.VITE_DEMO_VIDEO_URL ? <iframe src={import.meta.env.VITE_DEMO_VIDEO_URL} title="Demostración de Citas Fácil" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen /> : <div className="demo-placeholder"><span className="play-button">▶</span><b>Video de demostración</b><small>Agrega el enlace del video en la configuración del proyecto para mostrarlo aquí.</small></div>}</div></section>
-      </main>
-      <footer className="site-footer"><a className="brand footer-brand" href="#inicio"><span className="brand-mark"><CalendarIcon /></span><span>Citas<span className="brand-light">Fácil</span><small>GESTIÓN DE INGRESO</small></span></a><span>Organiza tus operaciones, paso a paso.</span><span>© {new Date().getFullYear()} Citas Fácil</span></footer>
-    </>
+        </div>
+      </section>
+      <footer className="footer"><a className="brand" href="#inicio"><span className="brand-icon"><CalendarIcon /></span><span><b>Citas Fácil</b><small>GESTIÓN DE INGRESO</small></span></a><span>Atención organizada para cada operación.</span><span>© {new Date().getFullYear()} Citas Fácil</span></footer>
+    </main>
   )
 }
 
+function Review({ title, rows }) { return <section className="review-section"><h4>{title}</h4><dl>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl></section> }
 function CalendarIcon() { return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3" stroke="currentColor" strokeWidth="1.8"/><path d="M16 3v4M8 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 17.5h.01M12 17.5h.01" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg> }
 
 export default App
