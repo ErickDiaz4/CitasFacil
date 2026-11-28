@@ -34,6 +34,13 @@ function App() {
   const [submitting, setSubmitting] = useState(false)
   const [notice, setNotice] = useState(null)
   const [refresh, setRefresh] = useState(0)
+  const [loginOpen, setLoginOpen] = useState(false)
+  const [loginForm, setLoginForm] = useState({ correo: '', contraseña: '' })
+  const [loginLoading, setLoginLoading] = useState(false)
+  const [loginNotice, setLoginNotice] = useState(null)
+  const [authUser, setAuthUser] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem('citas-facil-session') || 'null') } catch { return null }
+  })
 
   useEffect(() => {
     let active = true
@@ -96,11 +103,35 @@ function App() {
 
   const continueStep = () => { if (validate()) { setNotice(null); setStep((value) => Math.min(value + 1, 3)) } }
 
+  const login = async (event) => {
+    event.preventDefault()
+    setLoginLoading(true)
+    setLoginNotice(null)
+    try {
+      const session = await apiRequest('/usuarios/login', { method: 'POST', body: JSON.stringify(loginForm) })
+      if (!session.token || !session.rol) throw new Error('El servicio no devolvió una sesión válida.')
+      const safeSession = { token: session.token, usuarioId: session.usuarioId, rol: session.rol }
+      sessionStorage.setItem('citas-facil-session', JSON.stringify(safeSession))
+      setAuthUser(safeSession)
+      setLoginForm({ correo: '', contraseña: '' })
+      setLoginNotice({ type: 'success', text: `Sesión iniciada como ${session.rol}.` })
+      window.setTimeout(() => setLoginOpen(false), 900)
+    } catch (error) {
+      setLoginNotice({ type: 'error', text: error instanceof TypeError ? 'No hay conexión con el servicio de usuarios.' : error.message || 'No se pudo iniciar sesión. Revisa tus datos.' })
+    } finally { setLoginLoading(false) }
+  }
+
+  const logout = () => {
+    sessionStorage.removeItem('citas-facil-session')
+    setAuthUser(null)
+    setLoginNotice(null)
+  }
+
   return (
     <main className="portal">
       <header className="topbar">
         <a className="brand" href="#inicio"><span className="brand-icon"><CalendarIcon /></span><span><b>Citas Fácil</b><small>GESTIÓN DE INGRESO</small></span></a>
-        <div className="topbar-right"><span className="service-status"><i /> Sistema de citas</span><a href="#formulario">Solicitar cita <span>↗</span></a></div>
+        <div className="topbar-right"><span className="service-status"><i /> Sistema de citas</span><a href="#formulario">Solicitar cita <span>↗</span></a>{authUser ? <div className="session-actions"><span className="role-badge">{authUser.rol}</span><button type="button" className="login-link" onClick={logout}>Cerrar sesión</button></div> : <button type="button" className="login-link" onClick={() => { setLoginNotice(null); setLoginOpen(true) }}>Iniciar sesión</button>}</div>
       </header>
 
       <section className="hero" id="inicio">
@@ -136,6 +167,7 @@ function App() {
         </div>
       </section>
       <footer className="footer"><a className="brand" href="#inicio"><span className="brand-icon"><CalendarIcon /></span><span><b>Citas Fácil</b><small>GESTIÓN DE INGRESO</small></span></a><span>Atención organizada para cada operación.</span><span>© {new Date().getFullYear()} Citas Fácil</span></footer>
+      {loginOpen && <div className="login-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setLoginOpen(false) }}><section className="login-dialog" role="dialog" aria-modal="true" aria-labelledby="login-title"><button type="button" className="login-close" aria-label="Cerrar inicio de sesión" onClick={() => setLoginOpen(false)}>×</button><span className="login-emblem"><CalendarIcon /></span><span className="eyebrow">ACCESO AL PORTAL</span><h2 id="login-title">Iniciar sesión</h2><p>Ingresa con tu cuenta de administrador o visualizador.</p><form onSubmit={login}><label className="field"><span>Correo electrónico</span><input type="email" name="correo" autoComplete="username" value={loginForm.correo} onChange={(event) => setLoginForm((current) => ({ ...current, correo: event.target.value }))} placeholder="nombre@empresa.com" required /></label><label className="field"><span>Contraseña</span><input type="password" name="contraseña" autoComplete="current-password" value={loginForm.contraseña} onChange={(event) => setLoginForm((current) => ({ ...current, contraseña: event.target.value }))} placeholder="Ingresa tu contraseña" required /></label>{loginNotice && <div className={`form-notice ${loginNotice.type}`} role="status">{loginNotice.type === 'success' ? '✓' : '!'} <span>{loginNotice.text}</span></div>}<button type="submit" className="login-submit" disabled={loginLoading}>{loginLoading ? 'Verificando…' : 'Entrar'} <span>→</span></button></form><small className="login-footnote">El acceso depende de una cuenta previamente creada.</small></section></div>}
     </main>
   )
 }
