@@ -38,6 +38,7 @@ public class Jwt {
                 .id(user.getId())
                 .subject(user.getCorreo())
                 .claim("name", user.getNombre())
+                .claim("role", user.getTipoUsuario().name())
                 .issuedAt(new Date(System.currentTimeMillis()))
                 .expiration(new Date(System.currentTimeMillis() + expiracion))
                 .signWith(getSignInKey())
@@ -55,6 +56,10 @@ public class Jwt {
 
     public String extraerCorreo(String token) {
         return extraerClaims(token).getSubject();
+    }
+
+    public String extraerRol(String token) {
+        return extraerClaims(token).get("role", String.class);
     }
 
     public boolean esTokenValido(String token) {

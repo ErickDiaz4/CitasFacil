@@ -41,3 +41,15 @@ Rutas principales:
 | Tipos de cita | `GET /api/api/horarios/tipos-cita` |
 
 El origen del frontend debe incluirse en `CORS_ALLOWED_ORIGINS` cuando no se ejecute desde `localhost:5173` o `localhost:4173`.
+
+### Primer administrador en Render
+
+El backend crea el primer administrador únicamente si no hay usuarios y se configuran estas variables privadas en el servicio `citas-facil-api`:
+
+```env
+INITIAL_ADMIN_NAME=Nombre del administrador
+INITIAL_ADMIN_EMAIL=correo@empresa.com
+INITIAL_ADMIN_PASSWORD=Contraseña segura con al menos 8 caracteres, una mayúscula y un número
+```
+
+Al iniciar, la aplicación guarda la contraseña con BCrypt. Después de confirmar que el usuario puede iniciar sesión, elimina las tres variables de Render y vuelve a desplegar. La inicialización no reemplaza ni modifica usuarios existentes. Los endpoints de gestión de usuarios requieren un JWT de administrador.
